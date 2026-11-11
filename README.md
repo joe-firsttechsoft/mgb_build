@@ -78,7 +78,7 @@ cd release
 
 # 直接指定 branch type（略過選單）
 .\run.ps1 -BranchType 1-3_SIT   # FEP_1-3_SIT
-.\run.ps1 -BranchType UAT       # UAT 過版流程
+.\run.ps1 -BranchType OTHER     # 其他：build 當前 branch（不切 branch、不下載 SharePoint）
 .\run.ps1 -BranchType 2-1_SIT   # FEP_2-1
 .\run.ps1 -BranchType 2-2_SIT   # FEP_2-2
 .\run.ps1 -BranchType 2-3_SIT   # FEP_2-3
@@ -91,9 +91,9 @@ cd release
 ```
 [1/7] git reset             → 清空未 commit 變更（顯示 diff 後可選擇是否執行，避免下一步 checkout 失敗）
 [2/7] git checkout / pull   → 切換到目標 branch，並更新最新程式碼（pull 可略過）
-[3/7] SharePoint → txt      → 從 SharePoint Excel 下載 release note script 及模組清單（UAT 略過）
-[4/7] 更新 release note     → 將 script 寫入原始碼（UAT 略過）
-[5/7] git commit            → commit release note 變更（UAT 略過）
+[3/7] SharePoint → txt      → 從 SharePoint Excel 下載 release note script 及模組清單（其他略過）
+[4/7] 更新 release note     → 將 script 寫入原始碼（其他略過）
+[5/7] git commit            → commit release note 變更（其他略過）
 [6/7] Maven 建置            → Docker 或 Native build（見下方）
 [7/7] 整理產出物            → 解壓 tar.gz、複製 war / jar 至 build-output 資料夾
 ```
@@ -113,7 +113,7 @@ cd release
  [2] FEP_2-1
  [3] FEP_2-2
  [4] FEP_2-3
- [5] UAT（當前：FEP_1-3-2_UAT）
+ [5] 其他（build 當前 branch：feature/mf00，不下載 SharePoint）
  [Enter] 當前：FEP_2-2（預設）
 ```
 
@@ -127,7 +127,7 @@ cd release
 | `2-1_SIT`  | `FEP_2-1` | SIT 過版 |
 | `2-2_SIT`  | `FEP_2-2` | SIT 過版 |
 | `2-3_SIT`  | `FEP_2-3` | SIT 過版 |
-| `UAT`      | `FEP_1-3-2_UAT` | UAT 過版 |
+| `OTHER`    | 當前 branch | 其他：build 當前 branch，不切換、不下載 SharePoint |
 
 ---
 
@@ -175,7 +175,7 @@ MAVEN_HOME=C:\tools\apache-maven-3.9.6
 | （空白）| 完整建置，僅 JAR | JAR |
 
 SIT 模式會依 release note 偵測模組，提供 **[A] 全 build** 或 **[B] 部分 build** 選擇；  
-UAT 模式固定全 build，手動選擇 `BUILD_MODE`。
+其他模式固定全 build，手動選擇 `BUILD_MODE`。
 
 ---
 

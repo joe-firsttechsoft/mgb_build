@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("1-3_SIT", "UAT", "2-1_SIT", "2-2_SIT", "2-3_SIT")]
+    [ValidateSet("1-3_SIT", "OTHER", "2-1_SIT", "2-2_SIT", "2-3_SIT")]
     [string]$BranchType
 )
 
@@ -13,22 +13,29 @@ if (-not $BranchType) {
     # branch 名稱 → BranchType 反向對應
     $GitBranchToType = @{
         "FEP_1-3_SIT"   = "1-3_SIT"
-        "FEP_1-3-2_UAT" = "UAT"
         "FEP_2-1"       = "2-1_SIT"
         "FEP_2-2"       = "2-2_SIT"
         "FEP_2-3"       = "2-3_SIT"
     }
     $CurrentBranchType = $GitBranchToType[$CurrentGitBranch]
 
+    # 當前 branch 不在 1-4 對應表時，Enter 預設為 5（其他：build 當前 branch）
+    if (-not $CurrentBranchType -and $CurrentGitBranch) { $CurrentBranchType = "OTHER" }
+
+    # 選項清單：type 對應 BranchType；Enter 預設的那一列加上標記
+    $menu = @(
+        @{ Type = "1-3_SIT"; Text = "FEP_1-3_SIT" }
+        @{ Type = "2-1_SIT"; Text = "FEP_2-1" }
+        @{ Type = "2-2_SIT"; Text = "FEP_2-2" }
+        @{ Type = "2-3_SIT"; Text = "FEP_2-3" }
+        @{ Type = "OTHER";   Text = "其他（當前：$CurrentGitBranch，不下載 SharePoint）" }
+    )
     Write-Host ""
-    Write-Host " 請選擇 Branch："
-    Write-Host " [1] FEP_1-3_SIT"
-    Write-Host " [2] FEP_2-1"
-    Write-Host " [3] FEP_2-2"
-    Write-Host " [4] FEP_2-3"
-    Write-Host " [5] UAT（當前：$CurrentGitBranch）"
-    if ($CurrentBranchType) {
-        Write-Host " [Enter] 當前：$CurrentGitBranch（預設）" -ForegroundColor Cyan
+    Write-Host " 請選擇 Branch（Enter = 預設）："
+    for ($i = 0; $i -lt $menu.Count; $i++) {
+        $line = " [$($i + 1)] $($menu[$i].Text)"
+        if ($menu[$i].Type -eq $CurrentBranchType) { Write-Host "$line  ← 預設" -ForegroundColor Cyan }
+        else { Write-Host $line }
     }
     $branchInput = Read-Host " 請輸入選項"
     $BranchType = switch ($branchInput.Trim()) {
@@ -36,7 +43,7 @@ if (-not $BranchType) {
         "2"  { "2-1_SIT" }
         "3"  { "2-2_SIT" }
         "4"  { "2-3_SIT" }
-        "5"  { "UAT" }
+        "5"  { "OTHER" }
         ""   {
             if ($CurrentBranchType) { $CurrentBranchType }
             else { Write-Host " ❌ 無法判斷目前 branch，請手動輸入選項" -ForegroundColor Red; exit 1 }
@@ -90,7 +97,7 @@ $env:COPYFILE_DISABLE = "1"
 
 $GitBranch = switch ($BranchType) {
     "1-3_SIT" { "FEP_1-3_SIT" }
-    "UAT"     { "FEP_1-3-2_UAT" }
+    "OTHER"   { (git -C $RepoPath rev-parse --abbrev-ref HEAD 2>$null).Trim() }  # 其他：沿用當前 branch，不切換
     "2-1_SIT" { "FEP_2-1" }
     "2-2_SIT" { "FEP_2-2" }
     "2-3_SIT" { "FEP_2-3" }
@@ -195,13 +202,13 @@ if ($pullChoice -ieq "S") {
     Test-StepResult "git pull origin $GitBranch"
 }
 
-# 初始化（UAT 模式略過 [3-5/7]，確保後續步驟變數已定義）
+# 初始化（OTHER 模式略過 [3-5/7]，確保後續步驟變數已定義）
 $step3Choice = "S"
 $skipCommit  = $true
 
-if ($BranchType -eq 'UAT') {
+if ($BranchType -eq 'OTHER') {
     Write-Host ""
-    Write-Host "[3-5/7] UAT 模式 → 略過 SharePoint 讀取 / release note 更新 / git commit"
+    Write-Host "[3-5/7] 其他（當前 branch）模式 → 略過 SharePoint 讀取 / release note 更新 / git commit"
 } else {
     # =============================================
     # [3/7] SharePoint 讀取 → txt（可 skip）
@@ -492,9 +499,9 @@ if ($skipBuild) {
     Write-Host " 輸出路徑 : $OutputPath"
     Write-Host ""
 
-    if ($BranchType -eq 'UAT') {
-        # UAT：直接全 build，選 BUILD_MODE
-        Write-Host " UAT 模式：全 build"
+    if ($BranchType -eq 'OTHER') {
+        # 其他：直接全 build，選 BUILD_MODE
+        Write-Host " 其他（當前 branch）模式：全 build"
         $BuildMode = Select-BuildMode -Current $BuildMode
     } else {
         if ($isCmdlineOnly) {
@@ -609,7 +616,7 @@ if ($skipBuild) {
     } else {
         # 建立時間戳資料夾：build-output/<Branch>/yyyyMMddHHmm[-all]/
         $timestamp      = Get-Date -Format "yyyyMMddHHmm"
-        $folderName     = if (-not $BuildModules -and $BranchType -ne 'UAT') { "${timestamp}-all" } else { $timestamp }
+        $folderName     = if (-not $BuildModules -and $BranchType -ne 'OTHER') { "${timestamp}-all" } else { $timestamp }
         $BuildOutputDir = Join-Path (Split-Path $OutputPath -Parent) "build-output"
         $DeployPath     = Join-Path $BuildOutputDir $GitBranch $folderName
         $FepAppPath     = Join-Path $DeployPath "fep-app"
@@ -684,7 +691,7 @@ if ($skipBuild) {
                     ForEach-Object { Write-Host " [tar]  解壓縮：$($_.Name)"; tar -xzf $_.FullName -C $DeployPath }
             }
         } else {
-            # 全 build / UAT：解壓全部 tar.gz + 複製 war + 複製所有 jar
+            # 全 build / 其他：解壓全部 tar.gz + 複製 war + 複製所有 jar
             $allTars = Get-ChildItem $OutputPath -Filter "*-bin*.tar.gz" -ErrorAction SilentlyContinue | Sort-Object Name
             if ($allTars) {
                 foreach ($tar in $allTars) {
@@ -738,22 +745,26 @@ Read-Host " 確認無誤後按 Enter 繼續，或按 Ctrl+C 中止"
 # =============================================
 $ConfigFolder = switch ($BranchType) {
     "1-3_SIT" { Join-Path $RepoPath "source" "SIT套config" }
-    "UAT"     { Join-Path $RepoPath "source" "UAT套config" }
+    "OTHER"   { $null }
     "2-1_SIT" { Join-Path $RepoPath "source" "SIT套config" }
     "2-2_SIT" { Join-Path $RepoPath "source" "SIT套config" }
     "2-3_SIT" { Join-Path $RepoPath "source" "SIT套config" }
 }
 
 Write-Host ""
-if (Test-Path $ConfigFolder) {
+if (-not $ConfigFolder) {
+    # 其他（當前 branch）：無對應 config 資料夾，不提醒
+} elseif (Test-Path $ConfigFolder) {
     Invoke-Item $ConfigFolder
 } else {
     Write-Host " ⚠️  Config 資料夾不存在：$ConfigFolder"
 }
-Write-Host "================================================"
-Write-Host " ⚠️  請記得套用 $BranchType Config"
-Write-Host " 📁 Config 路徑：$ConfigFolder"
-Write-Host "================================================"
+if ($ConfigFolder) {
+    Write-Host "================================================"
+    Write-Host " ⚠️  請記得套用 $BranchType Config"
+    Write-Host " 📁 Config 路徑：$ConfigFolder"
+    Write-Host "================================================"
+}
 Read-Host " 確認 Config 無誤後按 Enter 結束"
 
 Write-Host ""
