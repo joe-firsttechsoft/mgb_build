@@ -86,6 +86,8 @@ BRANCH_KEYWORD = {
 # 改用第 1 列的表頭文字（完全比對）找出欄位
 HEADER_SERVICE = "服務"            # 服務/模組名稱
 HEADER_JAR = "變更jar檔案"          # jar 檔名
+# 「變更jar檔案」欄內填寫的 .sql 檔名（可帶路徑；以空白／換行／標點分隔，括號註記不算檔名的一部分）
+SQL_NAME_RE = re.compile(r"[^\s,;:、，；：()（）「」【】]+\.sql(?![A-Za-z0-9_])", re.IGNORECASE)
 HEADER_SCRIPT = "更新版號Script"    # 更新版號 Script / release note
 
 def find_columns(df):
@@ -124,7 +126,7 @@ def read_module_data(file_bytes, branch_type):
     依分支對應的列範圍（SIT 起始列含、UAT 結束列不含）篩選後去重回傳。
     """
     if branch_type not in BRANCH_MODULE_RANGES:
-        return {"services": [], "batch_jars": []}
+        return {"services": [], "batch_jars": [], "sql_files": []}
 
     df = pd.read_excel(io.BytesIO(file_bytes), sheet_name=SHEET_NAME, header=None)
     cols = find_columns(df)
@@ -133,6 +135,7 @@ def read_module_data(file_bytes, branch_type):
 
     services_raw = []
     batch_jars_raw = []
+    sql_by_row = []  # (列號, 檔名)：SQL 要依清單順序執行，不可去重
 
     for start_kw, end_kw in BRANCH_MODULE_RANGES[branch_type]:
         start_matches = col_a[col_a == start_kw].index.tolist()
@@ -161,6 +164,7 @@ def read_module_data(file_bytes, branch_type):
                     if part:
                         services_raw.append(part)
             if i_val and i_val.lower() != 'nan':
+                sql_by_row.extend((idx, name) for name in SQL_NAME_RE.findall(i_val))
                 for part in i_val.splitlines():
                     part = part.strip()
                     if part:
@@ -172,7 +176,10 @@ def read_module_data(file_bytes, branch_type):
     seen = set()
     batch_jars = [j for j in batch_jars_raw if not (j in seen or seen.add(j))]
 
-    return {"services": services, "batch_jars": batch_jars}
+    # 多個範圍合併時，仍依清單由上到下排列（同一列依填寫順序）
+    sql_files = [name for _row, name in sorted(sql_by_row, key=lambda x: x[0])]
+
+    return {"services": services, "batch_jars": batch_jars, "sql_files": sql_files}
 
 def fetch_excel():
     """從 SharePoint 下載 Excel"""
@@ -245,6 +252,7 @@ def main():
     module_data = read_module_data(file_bytes, branch_type)
     print(f"    服務：{module_data['services']}")
     print(f"    Batch JAR：{module_data['batch_jars']}")
+    print(f"    SQL：{module_data['sql_files']}")
 
     module_output_file = os.path.join(os.path.dirname(os.path.abspath(output_file)), "BuildModuleData.json")
     with open(module_output_file, 'w', encoding='utf-8') as f:

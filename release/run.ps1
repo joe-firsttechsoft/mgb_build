@@ -624,10 +624,22 @@ if ($skipBuild) {
         Write-Host " 目的資料夾：$DeployPath"
         Write-Host ""
 
+        # 過版清單「變更jar檔案」欄的 .sql：由 repo 的 sql/<yyyyMMdd>/ 依清單順序複製成 sql/<序號>.<原檔名>
+        $moduleDataFile = Join-Path $ScriptDir "BuildModuleData.json"
+        if ($BranchType -eq 'OTHER') {
+            Write-Host " ℹ️  其他（當前 branch）模式未讀取過版清單，不複製 SQL"
+        } else {
+            if ($step3Choice -ieq "S") {
+                Write-Host " ⚠️  SQL 清單使用既有的 BuildModuleData.json（非本次下載）" -ForegroundColor Yellow
+            }
+            & $Python (Join-Path $ScriptDir "copy_sql.py") $moduleDataFile $RepoPath (Join-Path $DeployPath "sql")
+            Test-StepResult "複製 SQL（copy_sql.py）"
+        }
+        Write-Host ""
+
         # 載入模組清單（fetch_release_script.py 產出的 BuildModuleData.json）
         $Services  = @()
         $BatchJars = @()
-        $moduleDataFile = Join-Path $ScriptDir "BuildModuleData.json"
         if (Test-Path $moduleDataFile) {
             $moduleData = Get-Content $moduleDataFile -Raw | ConvertFrom-Json
             $Services   = @($moduleData.services)
