@@ -491,6 +491,9 @@ if ($skipBuild) {
 
     $isCmdlineOnly = ($AutoModules | Where-Object { $_ -notmatch "cmdline" }).Count -eq 0 -and $AutoModules.Count -gt 0
 
+    # 記下 build 開始時間：輸出目錄不會清空，比對 dependencies 時要排除上次殘留的壓縮檔
+    $buildStart = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+
     Write-Host ""
     Write-Host "[6/7] Maven 包版"
     Write-Host "------------------------------------------------"
@@ -725,6 +728,17 @@ if ($skipBuild) {
                     Copy-Item $_.FullName $FepAppPath -Force
                     Write-Host " [jar]  複製：$($_.Name) → fep-app/"
                 }
+        }
+
+        # 第三方 jar 和 source/fep-dependency-manifest/ 的清單比對，新增/變更的複製到 fep-app/dependencies/
+        Write-Host ""
+        $depArgs = @((Join-Path $ScriptDir "compare_dependencies.py"), $OutputPath, $RepoPath, $FepAppPath, "--since", $buildStart)
+        $updateDep = (Read-Host " 本次是否為正式上版（更新 dependencies 清單）？[y/N]") -ieq "y"
+        if ($updateDep) { $depArgs += "--update" }
+        & $Python @depArgs
+        Test-StepResult "比對 dependencies（compare_dependencies.py）"
+        if ($updateDep) {
+            Write-Host " ⚠️  請 commit source/fep-dependency-manifest/，否則下次 [1/7] git reset --hard 會還原" -ForegroundColor Yellow
         }
 
         # 清除 macOS 產生的 ._ resource fork 檔案
